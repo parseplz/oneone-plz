@@ -1,6 +1,6 @@
 [package]
 name = "oneone-plz"
-version = "0.0.19"
+version = "0.0.20"
 authors = ["darkseid", "sytten <emile@caido.io>"]
 description = "HTTP/1 parser for the ParsePlz ecosystem"
 repository = "https://github.com/parseplz/oneone-plz"
@@ -13,7 +13,7 @@ body-plz = "0.0.56"
 buffer-plz = "0.0.4"
 decompression-plz = "0.0.33"
 header-plz = "0.0.51"
-http-plz = "0.0.12"
+http-plz = "0.0.13"
 
 # basic 
 bytes = "1.11.1"
