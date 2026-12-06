@@ -1,5 +1,6 @@
 use body_plz::reader::chunked_reader::ChunkReaderState;
 use oneone_plz::error::IncorrectState;
+use oneone_plz::state::Framing;
 
 use super::*;
 
@@ -36,6 +37,12 @@ fn test_request_try_from_state_incorrect_state() {
     let request =
         OneOne::<OneRequestLine>::try_from(BytesMut::from(input)).unwrap();
     let state: State<OneRequestLine> = State::ReadBodyClose(request);
+    assert!(matches!(state.try_into_frame(), Err(_err)));
+
+    let request =
+        OneOne::<OneRequestLine>::try_from(BytesMut::from(input)).unwrap();
+    let state: State<OneRequestLine> =
+        State::WaitingForContinue(request, Framing::Chunked);
     assert!(matches!(state.try_into_frame(), Err(_err)));
 }
 

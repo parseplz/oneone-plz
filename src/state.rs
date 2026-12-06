@@ -13,11 +13,20 @@ use bytes::BytesMut;
 use header_plz::{
     OneHeader, OneInfoLine,
     body_headers::{parse::ParseBodyHeaders, transfer_types::TransferType},
+    const_headers::EXPECT,
     message_head::MessageHead,
 };
 use http_plz::OneOne as Msg;
 
 use crate::error::{Error, IncorrectState};
+
+/// How the body of a request paused in `WaitingForContinue` is framed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Framing {
+    /// Content-Length body with this many bytes still to read.
+    Length(usize),
+    Chunked,
+}
 
 #[derive(Debug, PartialEq)]
 pub enum State<T>
@@ -33,6 +42,8 @@ where
     End(Msg<T>),
     ReadBodyContentLengthExtraEnd(Msg<T>, BytesMut),
     ReadBodyChunkedExtraEnd(Msg<T>, BytesMut),
+    /// Head parsed, no body yet, HTTP/1.1 request sent `Expect: 100-continue`.
+    WaitingForContinue(Msg<T>, Framing),
 }
 
 impl<T> State<T>
@@ -86,6 +97,30 @@ where
         };
         Ok(next_state)
     }
+
+    fn expects_continue(msg: &Msg<T>) -> bool {
+        msg.is_request()
+            && msg.is_http11()
+            && msg
+                .header_map()
+                .has_value_token_on_key(EXPECT, b"100-continue")
+    }
+
+    fn wrap_if_expecting(self) -> Self {
+        match self {
+            State::ReadBodyContentLength(msg, size)
+                if Self::expects_continue(&msg) =>
+            {
+                State::WaitingForContinue(msg, Framing::Length(size))
+            }
+            State::ReadBodyChunked(msg, ChunkReaderState::ReadSize)
+                if Self::expects_continue(&msg) =>
+            {
+                State::WaitingForContinue(msg, Framing::Chunked)
+            }
+            other => other,
+        }
+    }
 }
 
 impl<T> State<T>
@@ -109,13 +144,22 @@ where
                 let raw_headers = buf.split_at_current_pos();
                 self = State::try_build_msg(raw_headers, buf)?;
                 if buf.is_empty() && matches!(event, Event::Read(_)) {
-                    return Ok(self);
+                    return Ok(self.wrap_if_expecting());
                 }
                 let event = match event {
                     Event::Read(buf) => Event::Read(buf),
                     Event::End(buf) => Event::End(buf),
                 };
                 self.try_next(event)
+            }
+            (WaitingForContinue(msg, framing), event) => {
+                let next = match framing {
+                    Framing::Length(size) => ReadBodyContentLength(msg, size),
+                    Framing::Chunked => {
+                        ReadBodyChunked(msg, ChunkReaderState::ReadSize)
+                    }
+                };
+                next.try_next(event)
             }
             (ReadBodyContentLength(mut msg, mut size), mut event) => {
                 let buf = event.inner_mut();
@@ -213,6 +257,10 @@ where
         }
     }
 
+    pub fn is_waiting_for_continue(&self) -> bool {
+        matches!(self, Self::WaitingForContinue(..))
+    }
+
     pub fn is_ended(&self) -> bool {
         matches!(self, Self::End(_))
             | matches!(self, State::ReadBodyContentLengthExtraEnd(..))
@@ -260,6 +308,7 @@ where
             State::ReadBodyChunkedExtraEnd(_, _) => {
                 write!(f, "ReadBodyChunkedExtraEnd")
             }
+            State::WaitingForContinue(..) => write!(f, "WaitingForContinue"),
         }
     }
 }
