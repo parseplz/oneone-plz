@@ -9,10 +9,10 @@ edition = "2024"
 
 [dependencies]
 # primitives
-body-plz = "0.0.55"
+body-plz = "0.0.56"
 buffer-plz = "0.0.4"
-decompression-plz = "0.0.32"
-header-plz = "0.0.50"
+decompression-plz = "0.0.33"
+header-plz = "0.0.51"
 http-plz = "0.0.12"
 
 # basic 
