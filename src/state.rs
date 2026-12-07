@@ -56,21 +56,20 @@ where
         State::<T>::ReadMessageHead
     }
 
-    /* Steps:
-     *      1. Build OneOne from headers
-     *
-     *      2. Match body_headers
-     *          a. None => End
-     *          b. Some, match transfer_type
-     *              1. ContentLength,
-     *                  a. size == 0    => End
-     *                  b. size != 0    => ReadBodyContentLength(size)
-     *              2. Chunked          => ReadBodyChunked
-     *              3. Close            => ReadBodyClose
-     *              3. Unknown          => End
-     *
-     *      3. Default => End
-     */
+    // Steps:
+    //      1. Build OneOne from headers
+    //
+    //      2. Match body_headers
+    //          a. None => End
+    //          b. Some, match transfer_type
+    //              1. ContentLength,
+    //                  a. size == 0    => End
+    //                  b. size != 0    => ReadBodyContentLength(size)
+    //              2. Chunked          => ReadBodyChunked
+    //              3. Close            => ReadBodyClose
+    //              3. Unknown          => End
+    //
+    //      3. Default => End
 
     fn try_build_msg(
         headers: BytesMut,
