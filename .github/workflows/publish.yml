@@ -1,8 +1,15 @@
 name: Publish
+
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+*'
+      - '[a-z][a-z0-9-]*-v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_WARNINGS: deny
 
 jobs:
   checks:
@@ -10,18 +17,55 @@ jobs:
 
   publish:
     needs: checks
-    if: github.repository == 'parseplz/oneone-plz'
+    if: github.repository_owner == 'parseplz'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Rust
-        uses: actions-rust-lang/setup-rust-toolchain@9399c7bb15d4c7d47b27263d024f0a4978346ba4
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # main
         with:
-          cache: false
+          toolchain: stable
 
-      - name: Publish crates
-        run: cargo publish --token ${{ secrets.CRATES_TOKEN }}
+      - name: Resolve crate and verify tag
+        id: crate
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ $TAG =~ ^([a-z][a-z0-9-]*)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            crate=${BASH_REMATCH[1]}
+            version=${BASH_REMATCH[2]}
+          else
+            echo "::error::unsupported tag format: $TAG"
+            exit 1
+          fi
+
+          manifest_version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r --arg crate "$crate" \
+                '.packages[] | select(.name == $crate) | .version')
+
+          if [[ -z $manifest_version ]]; then
+            echo "::error::$crate is not a package in this workspace"
+            exit 1
+          fi
+
+          if [[ $manifest_version != "$version" ]]; then
+            echo "::error::tag $TAG does not match $crate $manifest_version"
+            exit 1
+          fi
+
+          printf 'crate=%s\n' "$crate" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_TOKEN }}
+          CRATE: ${{ steps.crate.outputs.crate }}
+        run: cargo publish --package "$CRATE"
